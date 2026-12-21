@@ -33,6 +33,7 @@ import {
   diaParaUrl,
 } from '@/lib/rutasProximas';
 import { useDiaElegido } from '@/lib/useDiaElegido';
+import { etiquetasPositivasPsiPuntos } from '@/lib/locales';
 import SelectorDias from '@/components/SelectorDias';
 import {
   ordenarRuta,
@@ -665,6 +666,7 @@ function SiguienteVisita({
               {p.id_local}
             </span>
           )}
+          <ChipsPsiPuntos p={p} />
         </div>
 
         {indicacionesLimpias(p) && (
@@ -815,6 +817,7 @@ function Fila({
                 Pendiente de envío
               </span>
             )}
+            <ChipsPsiPuntos p={p} />
           </div>
         </button>
 
@@ -915,6 +918,22 @@ function ChipMotivo({ motivo }: { motivo: string }) {
       {motivo}
     </span>
   );
+}
+
+/**
+ * "PSI 6" y "Puntos BBVA" de la asignación (columnas `psi` y `pb`), con el
+ * mismo estilo que el chip del código del local. Solo lo que el local sí
+ * tiene: sin PSI o sin puntos no se muestra nada.
+ */
+function ChipsPsiPuntos({ p }: { p: Parada }) {
+  return etiquetasPositivasPsiPuntos({ psi: p.psi, puntos_bbva: p.pb }).map((t) => (
+    <span
+      key={t}
+      className="whitespace-nowrap rounded-full bg-gris-light px-2.5 py-0.5 text-[11px] font-semibold text-ink-2"
+    >
+      {t}
+    </span>
+  ));
 }
 
 // ── Esqueleto de carga ────────────────────────────

@@ -100,14 +100,36 @@ export interface EtiquetasPsiPuntos {
 export function etiquetasPsiPuntos(
   local: { psi?: unknown; puntos_bbva?: unknown },
 ): EtiquetasPsiPuntos {
-  const psi = String(local.psi ?? '').trim();
-  const plazo = psi.match(/\d+/);
-  const conPsi = plazo && Number(plazo[0]) > 0;
-  const puntos = normalizar(String(local.puntos_bbva ?? ''));
   return {
-    psi: conPsi ? `PSI ${Number(plazo[0])}` : /^s/.test(normalizar(psi)) ? 'Con PSI' : 'Sin PSI',
-    puntos: `Puntos BBVA · ${/^s/.test(puntos) ? 'Sí' : 'No'}`,
+    psi: leerPsi(local.psi) ?? 'Sin PSI',
+    puntos: `Puntos BBVA · ${tienePuntosBbva(local.puntos_bbva) ? 'Sí' : 'No'}`,
   };
+}
+
+/**
+ * Solo lo que el local SÍ tiene, para los chips de la pantalla Hoy:
+ * ["PSI 6", "Puntos BBVA"], ["Con PSI"] o []. Lee igual que la ficha
+ * (etiquetasPsiPuntos), pero sin "Sin PSI" ni "Puntos BBVA · No".
+ * En las asignaciones los puntos llegan en la columna `pb`.
+ */
+export function etiquetasPositivasPsiPuntos(
+  local: { psi?: unknown; puntos_bbva?: unknown },
+): string[] {
+  const psi = leerPsi(local.psi);
+  return [...(psi ? [psi] : []), ...(tienePuntosBbva(local.puntos_bbva) ? ['Puntos BBVA'] : [])];
+}
+
+/** "6", 6, "6.0", "6 PSI", "PSI 6" → "PSI 6"; un sí sin plazo → "Con PSI"; si no, null. */
+function leerPsi(valor: unknown): string | null {
+  const psi = String(valor ?? '').trim();
+  const plazo = psi.match(/\d+/);
+  if (plazo && Number(plazo[0]) > 0) return `PSI ${Number(plazo[0])}`;
+  return /^s/.test(normalizar(psi)) ? 'Con PSI' : null;
+}
+
+/** "SI", "sí", " Si ", "S" → true; "NO" o vacío → false. */
+function tienePuntosBbva(valor: unknown): boolean {
+  return /^s/.test(normalizar(String(valor ?? '')));
 }
 
 /** True si la última visita del local terminó en incidencia. */

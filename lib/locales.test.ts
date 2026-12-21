@@ -8,6 +8,7 @@ import {
   textoAntiguedad,
   etiquetaVisita,
   etiquetasPsiPuntos,
+  etiquetasPositivasPsiPuntos,
   esLocalCC,
   textoParaCopiar,
   DIAS_SIN_VISITA_AVISO,
@@ -136,6 +137,48 @@ describe('etiquetasPsiPuntos', () => {
     assert.equal(e('', 'S').puntos, 'Puntos BBVA · Sí');
     assert.equal(e('', 'NO').puntos, 'Puntos BBVA · No');
     assert.equal(e('', '').puntos, 'Puntos BBVA · No');
+  });
+});
+
+// En Hoy solo van las etiquetas que el local sí tiene; los puntos vienen en `pb`.
+describe('etiquetasPositivasPsiPuntos', () => {
+  const e = (psi: unknown, pb: unknown) => etiquetasPositivasPsiPuntos({ psi, puntos_bbva: pb });
+
+  test('lee el PSI igual que la ficha', () => {
+    for (const psi of [6, '6', '6.0', ' 6 ', '6 PSI', 'PSI 6', 'psi6']) {
+      assert.deepEqual(e(psi, ''), ['PSI 6'], `psi = ${JSON.stringify(psi)}`);
+    }
+    assert.deepEqual(e(12, ''), ['PSI 12']);
+    assert.deepEqual(e('SI', ''), ['Con PSI']);
+    assert.deepEqual(e('Sí', ''), ['Con PSI']);
+  });
+
+  test('sin PSI no hay etiqueta', () => {
+    for (const psi of ['NO', 'no', '', '  ', '0', 0, undefined, null]) {
+      assert.deepEqual(e(psi, ''), [], `psi = ${JSON.stringify(psi)}`);
+    }
+  });
+
+  test('Puntos BBVA solo si dice sí', () => {
+    for (const pb of ['SI', 'si', 'Sí', 'SÍ', ' si ', 'S']) {
+      assert.deepEqual(e('', pb), ['Puntos BBVA'], `pb = ${JSON.stringify(pb)}`);
+    }
+    for (const pb of ['NO', 'no', '', '   ', undefined, null]) {
+      assert.deepEqual(e('', pb), [], `pb = ${JSON.stringify(pb)}`);
+    }
+  });
+
+  test('las dos, PSI primero', () => {
+    assert.deepEqual(e('6', 'SI'), ['PSI 6', 'Puntos BBVA']);
+  });
+
+  test('coincide con la ficha', () => {
+    for (const [psi, pb] of [['6', 'SI'], ['NO', 'NO'], ['SI', ''], ['PSI 12', 'no']]) {
+      const ficha = etiquetasPsiPuntos({ psi, puntos_bbva: pb });
+      const hoy = e(psi, pb);
+      assert.equal(hoy.includes(ficha.psi), ficha.psi !== 'Sin PSI');
+      assert.equal(hoy.includes('Puntos BBVA'), ficha.puntos === 'Puntos BBVA · Sí');
+    }
   });
 });
 
