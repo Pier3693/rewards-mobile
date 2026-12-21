@@ -119,17 +119,32 @@ export function etiquetasPositivasPsiPuntos(
   return [...(psi ? [psi] : []), ...(tienePuntosBbva(local.puntos_bbva) ? ['Puntos BBVA'] : [])];
 }
 
-/** "6", 6, "6.0", "6 PSI", "PSI 6" → "PSI 6"; un sí sin plazo → "Con PSI"; si no, null. */
+/**
+ * "6", 6, "6.0", "6 PSI", "PSI 6" → "PSI 6"; un sí sin plazo → "Con PSI";
+ * si no, null. Lo que empieza con "sin" o "no" ("Sin PSI", "No aplica")
+ * es un no, aunque traiga un número.
+ */
 function leerPsi(valor: unknown): string | null {
   const psi = String(valor ?? '').trim();
+  if (esNegacion(psi)) return null;
   const plazo = psi.match(/\d+/);
   if (plazo && Number(plazo[0]) > 0) return `PSI ${Number(plazo[0])}`;
-  return /^s/.test(normalizar(psi)) ? 'Con PSI' : null;
+  return esSi(psi) ? 'Con PSI' : null;
 }
 
-/** "SI", "sí", " Si ", "S" → true; "NO" o vacío → false. */
+/** "SI", "sí", " Si ", "S" → true; "NO", "sin puntos" o vacío → false. */
 function tienePuntosBbva(valor: unknown): boolean {
-  return /^s/.test(normalizar(String(valor ?? '')));
+  return esSi(String(valor ?? ''));
+}
+
+/** Empieza con "sin" o "no", sin importar mayúsculas ni tildes. */
+function esNegacion(texto: string): boolean {
+  return /^(sin|no)/.test(normalizar(texto));
+}
+
+/** Solo "si", "sí" o "s", sin importar mayúsculas, tildes ni espacios. */
+function esSi(texto: string): boolean {
+  return ['si', 's'].includes(normalizar(texto).replace(/\s/g, ''));
 }
 
 /** True si la última visita del local terminó en incidencia. */

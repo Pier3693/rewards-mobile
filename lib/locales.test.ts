@@ -126,9 +126,28 @@ describe('etiquetasPsiPuntos', () => {
     assert.equal(e('0', '').psi, 'Sin PSI');
   });
 
+  // "Sin PSI" empieza con "s" y se leía como "Con PSI".
+  test('lo que empieza con "sin" o "no" es un no', () => {
+    assert.equal(e('Sin PSI', '').psi, 'Sin PSI');
+    assert.equal(e('SIN PSI', '').psi, 'Sin PSI');
+    assert.equal(e('No aplica', '').psi, 'Sin PSI');
+    assert.equal(e('Sin PSI 6', '').psi, 'Sin PSI');
+    assert.equal(e('', 'sin puntos').puntos, 'Puntos BBVA · No');
+    assert.equal(e('', 'Sin Puntos BBVA').puntos, 'Puntos BBVA · No');
+    assert.equal(e('', 'No aplica').puntos, 'Puntos BBVA · No');
+  });
+
+  test('solo "si", "sí" o "s" son un sí', () => {
+    assert.equal(e('Solo efectivo', '').psi, 'Sin PSI');
+    assert.equal(e('', 'Sabado').puntos, 'Puntos BBVA · No');
+    assert.equal(e('', 'Sí aplica').puntos, 'Puntos BBVA · No');
+  });
+
   test('un sí sin plazo', () => {
     assert.equal(e('SI', '').psi, 'Con PSI');
     assert.equal(e('Sí', '').psi, 'Con PSI');
+    assert.equal(e('S', '').psi, 'Con PSI');
+    assert.equal(e(' s i ', '').psi, 'Con PSI');
   });
 
   test('Puntos BBVA', () => {
@@ -168,12 +187,26 @@ describe('etiquetasPositivasPsiPuntos', () => {
     }
   });
 
+  test('"Sin PSI", "sin puntos" y "No aplica" no muestran etiqueta', () => {
+    assert.deepEqual(e('Sin PSI', 'sin puntos'), []);
+    assert.deepEqual(e('No aplica', 'No aplica'), []);
+    assert.deepEqual(e('Sin PSI', 'SI'), ['Puntos BBVA']);
+  });
+
+  test('"S" es un sí en los dos campos', () => {
+    assert.deepEqual(e('S', 'S'), ['Con PSI', 'Puntos BBVA']);
+    assert.deepEqual(e('s', ' s '), ['Con PSI', 'Puntos BBVA']);
+  });
+
   test('las dos, PSI primero', () => {
     assert.deepEqual(e('6', 'SI'), ['PSI 6', 'Puntos BBVA']);
   });
 
   test('coincide con la ficha', () => {
-    for (const [psi, pb] of [['6', 'SI'], ['NO', 'NO'], ['SI', ''], ['PSI 12', 'no']]) {
+    for (const [psi, pb] of [
+      ['6', 'SI'], ['NO', 'NO'], ['SI', ''], ['PSI 12', 'no'],
+      ['Sin PSI', 'sin puntos'], ['S', 'S'], ['No aplica', 'Sí'],
+    ]) {
       const ficha = etiquetasPsiPuntos({ psi, puntos_bbva: pb });
       const hoy = e(psi, pb);
       assert.equal(hoy.includes(ficha.psi), ficha.psi !== 'Sin PSI');
