@@ -96,10 +96,17 @@ import {
   alternarBeneficio,
   hayBeneficios,
   leerMaterialPop,
+  materialPopATexto,
+  falloMaterialPop,
+  codigosAEnviar,
+  codigosDelLocal,
+  MOTIVOS_NO_PERMITE,
+  SIN_POP,
   type SeleccionProcesadores,
   type SeleccionBeneficios,
-  type MaterialPop,
+  type SeleccionPop,
 } from '@/lib/datosLocal';
+import { etiquetasPsiPuntos } from '@/lib/locales';
 import BottomSheet from '@/components/BottomSheet';
 import ErrorDeCarga from '@/components/ErrorDeCarga';
 import MiniaturaFoto from '@/components/MiniaturaFoto';
@@ -181,7 +188,7 @@ function RegistroVisita() {
   // En la hoja son texto ("Niubiz, Culqi"); aquí, lo marcado (lib/datosLocal).
   const [procesadores, setProcesadores] = useState<SeleccionProcesadores>(SIN_PROCESADORES);
   const [beneficiosSel, setBeneficiosSel] = useState<SeleccionBeneficios>(SIN_BENEFICIOS);
-  const [materialPop, setMaterialPop] = useState<MaterialPop>('');
+  const [materialPop, setMaterialPop] = useState<SeleccionPop>(SIN_POP);
   const [observacion, setObservacion] = useState('');
   const [fotos, setFotos] = useState<string[]>([]);
   /**
@@ -335,7 +342,7 @@ function RegistroVisita() {
     setBeneficiosSel((actual) =>
       hayBeneficios(actual) ? actual : leerBeneficios(asignacion.beneficios || ''),
     );
-    setMaterialPop((actual) => actual || leerMaterialPop(asignacion.material_pop || ''));
+    setMaterialPop((actual) => (actual.valor ? actual : leerMaterialPop(asignacion.material_pop || '')));
   }, [editando, cargando, tocado, asignacion, local]);
 
   // ── Carga ──────────────────────────────────────
@@ -507,9 +514,9 @@ function RegistroVisita() {
       contacto,
       celular,
       procesador: procesadoresATexto(procesadores),
-      ...procesadores.codigos,
+      ...codigosAEnviar(procesadores),
       beneficios: beneficiosATexto(beneficiosSel),
-      material_pop: materialPop,
+      material_pop: materialPopATexto(materialPop),
       observacion,
     });
   }, [
@@ -652,6 +659,10 @@ function RegistroVisita() {
       const fallo = validarPaso1();
       if (fallo) return setError(fallo);
     }
+    if (paso === 2) {
+      const fallo = falloMaterialPop(materialPop);
+      if (fallo) return setError(fallo);
+    }
     setError('');
     setPaso((p) => Math.min(3, p + 1));
     window.scrollTo({ top: 0 });
@@ -678,6 +689,14 @@ function RegistroVisita() {
   // ── Guardado ───────────────────────────────────
   async function guardar() {
     if (guardando || !local) return; // el doble toque no crea dos visitas
+    // Un borrador de antes del motivo puede abrir directo en el paso 3.
+    const falloPop = falloMaterialPop(materialPop);
+    if (falloPop) {
+      setError(falloPop);
+      setPaso(2);
+      window.scrollTo({ top: 0 });
+      return;
+    }
     setGuardando(true);
     setError('');
     setPuedeReintentar(false);
@@ -691,9 +710,9 @@ function RegistroVisita() {
       local,
       {
         procesador: procesadoresATexto(procesadores),
-        ...procesadores.codigos,
+        ...codigosAEnviar(procesadores),
         beneficios: beneficiosATexto(beneficiosSel),
-        material_pop: materialPop,
+        material_pop: materialPopATexto(materialPop),
         motivo,
         contacto,
         celular,
@@ -917,6 +936,7 @@ function RegistroVisita() {
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{local.comercio}</p>
           <p className="truncate text-[12.5px] text-ink-2">{ubicacion}</p>
+          <ChipsDelLocal local={local} />
         </div>
         {/* Si viene de una asignación, o se corrige una visita, el local no se cambia. */}
         {!idAsignacion && !editando && (
@@ -1366,7 +1386,7 @@ function Paso2({
   celular: string;
   procesadores: SeleccionProcesadores;
   beneficios: SeleccionBeneficios;
-  materialPop: MaterialPop;
+  materialPop: SeleccionPop;
   ultimaVisita: string;
   /** Al corregir: la fecha de la visita que se corrige. */
   corrigiendo?: string;
@@ -1374,7 +1394,7 @@ function Paso2({
   onCelular: (v: string) => void;
   onProcesadores: (v: SeleccionProcesadores) => void;
   onBeneficios: (v: SeleccionBeneficios) => void;
-  onMaterialPop: (v: MaterialPop) => void;
+  onMaterialPop: (v: SeleccionPop) => void;
 }) {
   // Los cuatro de la lista y, detrás, los que venían escritos y no son de ella.
   const opcionesProcesador = [...PROCESADORES.map((p) => p.valor as string), ...procesadores.extras];
@@ -1421,7 +1441,9 @@ function Paso2({
               />
             ))}
           </GrupoChips>
-          {/* Solo los códigos de los marcados: desmarcar borra el suyo. */}
+          {/* Solo los códigos de los marcados. Desmarcar esconde el campo
+              pero no borra lo escrito: si se vuelve a marcar, sigue ahí.
+              Solo se envía si está marcado (codigosAEnviar). */}
           {PROCESADORES.filter((p) => procesadores.marcados.includes(p.valor)).map((p) => (
             <div key={p.campo} className="mt-3">
               <CampoTexto
@@ -1446,14 +1468,16 @@ function Paso2({
             className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-campo p-1"
           >
             {MATERIAL_POP.map((m) => {
-              const activo = materialPop === m;
+              const activo = materialPop.valor === m;
               return (
                 <button
                   key={m}
                   type="button"
                   role="radio"
                   aria-checked={activo}
-                  onClick={() => onMaterialPop(m)}
+                  // El motivo y el texto de Otro se conservan al cambiar:
+                  // solo se guardan con "No permite".
+                  onClick={() => onMaterialPop({ ...materialPop, valor: m })}
                   className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-[14px] font-semibold transition ${
                     activo ? 'bg-primary text-white' : 'text-ink-2'
                   }`}
@@ -1464,6 +1488,33 @@ function Paso2({
               );
             })}
           </div>
+
+          {materialPop.valor === 'No permite' && (
+            <div className="mt-3">
+              <GrupoChips id="motivo-pop" titulo="¿Por qué no permite?" unico>
+                {MOTIVOS_NO_PERMITE.map((m) => (
+                  <Chip
+                    key={m}
+                    texto={m}
+                    unico
+                    marcado={materialPop.motivo === m}
+                    onTocar={() => onMaterialPop({ ...materialPop, motivo: m })}
+                  />
+                ))}
+              </GrupoChips>
+              {materialPop.motivo === 'Otro' && (
+                <div className="mt-3">
+                  <CampoTexto
+                    id="motivo-pop-otro"
+                    label="Motivo de Otro"
+                    valor={materialPop.textoOtro}
+                    placeholder="¿Por qué no lo permite?"
+                    onCambio={(v) => onMaterialPop({ ...materialPop, textoOtro: v })}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -1563,26 +1614,56 @@ function CampoTexto({
   );
 }
 
-/** Varias opciones para marcar: el lector de pantalla las anuncia juntas. */
-function GrupoChips({ id, titulo, children }: { id: string; titulo: string; children: React.ReactNode }) {
+/**
+ * Varias opciones para marcar: el lector de pantalla las anuncia juntas.
+ * Con `unico`, se elige una sola (radiogroup).
+ */
+function GrupoChips({
+  id,
+  titulo,
+  unico = false,
+  children,
+}: {
+  id: string;
+  titulo: string;
+  unico?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <>
       <p id={`${id}-titulo`} className={ETIQUETA_CAMPO}>
         {titulo}
       </p>
-      <div role="group" aria-labelledby={`${id}-titulo`} className="flex flex-wrap gap-2">
+      <div
+        role={unico ? 'radiogroup' : 'group'}
+        aria-labelledby={`${id}-titulo`}
+        className="flex flex-wrap gap-2"
+      >
         {children}
       </div>
     </>
   );
 }
 
-/** Se marca y se desmarca; aria-pressed dice en qué estado está. */
-function Chip({ texto, marcado, onTocar }: { texto: string; marcado: boolean; onTocar: () => void }) {
+/**
+ * Se marca y se desmarca; aria-pressed dice en qué estado está. Con
+ * `unico` es una opción de un radiogroup (aria-checked).
+ */
+function Chip({
+  texto,
+  marcado,
+  unico = false,
+  onTocar,
+}: {
+  texto: string;
+  marcado: boolean;
+  unico?: boolean;
+  onTocar: () => void;
+}) {
   return (
     <button
       type="button"
-      aria-pressed={marcado}
+      {...(unico ? { role: 'radio', 'aria-checked': marcado } : { 'aria-pressed': marcado })}
       onClick={onTocar}
       className={`flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition ${
         marcado ? 'bg-primary text-white' : 'border border-line bg-surface text-ink-2'
@@ -1591,6 +1672,27 @@ function Chip({ texto, marcado, onTocar }: { texto: string; marcado: boolean; on
       {marcado && <IconCheck className="h-3.5 w-3.5 shrink-0" />}
       <span className="min-w-0 break-words text-left">{texto}</span>
     </button>
+  );
+}
+
+/**
+ * Debajo de la dirección: PSI y Puntos BBVA como en la ficha del local, y un
+ * chip por cada código de comercio que tenga ("Niubiz 650093078"). Un
+ * código muy largo se parte dentro de su chip en vez de desbordar.
+ */
+function ChipsDelLocal({ local }: { local: Autocompletado }) {
+  const { psi, puntos } = etiquetasPsiPuntos({ psi: local.psi, puntos_bbva: local.puntos_bbva });
+  const chip = 'max-w-full rounded-full bg-gris-light px-2.5 py-0.5 text-[11px] font-semibold text-ink-2';
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <span className={`${chip} whitespace-nowrap`}>{psi}</span>
+      <span className={`${chip} whitespace-nowrap`}>{puntos}</span>
+      {codigosDelLocal(local).map((c) => (
+        <span key={c} className={`${chip} break-all`}>
+          {c}
+        </span>
+      ))}
+    </div>
   );
 }
 

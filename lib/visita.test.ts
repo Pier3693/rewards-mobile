@@ -493,7 +493,25 @@ describe('prellenado del paso 2', () => {
     assert.equal(p.procesadores.codigos.cod_culqi, '222');
     assert.deepEqual(p.beneficios.marcados, ['PSI 6', 'PUNTOS BBVA']);
     assert.equal(p.beneficios.textoOtro, '2x1 jueves');
-    assert.equal(p.materialPop, 'Permite');
+    assert.deepEqual(p.materialPop, { valor: 'Permite', motivo: '', textoOtro: '' });
+  });
+
+  test('"No Permite - <motivo>" de la última visita o de la que se corrige', () => {
+    assert.deepEqual(prellenadoDesde({ material_pop: 'No Permite - Por espacio' }).materialPop, {
+      valor: 'No permite',
+      motivo: 'Por espacio',
+      textoOtro: '',
+    });
+    assert.deepEqual(prellenadoDesde({ material_pop: 'No Permite - Solo en la vitrina' }).materialPop, {
+      valor: 'No permite',
+      motivo: 'Otro',
+      textoOtro: 'Solo en la vitrina',
+    });
+    assert.deepEqual(prellenadoDesde({ material_pop: 'No Permite' }).materialPop, {
+      valor: 'No permite',
+      motivo: '',
+      textoOtro: '',
+    });
   });
 
   test('sin visitas previas, todo vacío', () => {
@@ -502,6 +520,6 @@ describe('prellenado del paso 2', () => {
     assert.equal(p.celular, '');
     assert.deepEqual(p.procesadores.marcados, []);
     assert.deepEqual(p.beneficios, { marcados: [], otro: false, textoOtro: '' });
-    assert.equal(p.materialPop, '');
+    assert.deepEqual(p.materialPop, { valor: '', motivo: '', textoOtro: '' });
   });
 });

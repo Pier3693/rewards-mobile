@@ -12,7 +12,7 @@ import {
   leerMaterialPop,
   type SeleccionProcesadores,
   type SeleccionBeneficios,
-  type MaterialPop,
+  type SeleccionPop,
 } from './datosLocal.ts';
 import { numeroLimpio, tipoTelefono } from './texto.ts';
 
@@ -442,7 +442,7 @@ export interface Prellenado {
   celular: string;
   procesadores: SeleccionProcesadores;
   beneficios: SeleccionBeneficios;
-  materialPop: MaterialPop;
+  materialPop: SeleccionPop;
 }
 
 /** El paso 2 a partir de los datos del local (la última visita). */

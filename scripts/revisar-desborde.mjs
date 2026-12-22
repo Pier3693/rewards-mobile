@@ -60,6 +60,9 @@ const DIRECCION = 'Avenida Alfredo Benavides 5440, Urbanización Las Gardenias, 
 const OBSERVACION =
   'El encargado pidió revisar https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/view?usp=sharing antes de la próxima visita y dejar el material POP completo.';
 const CORREO = 'capacitador.de.campo.con.correo.muy.largo@rewardsperu.com';
+/** Material POP "No permite" con un motivo Otro largo (Otro es lo que no es de la lista). */
+const POP_NO_PERMITE =
+  'No Permite - El administrador del centro comercial solo autoriza material en la vitrina principal y pide una carta firmada por la marca con quince días de anticipación';
 
 const parada = (id, local, campos = {}) => ({
   id_asignacion: id,
@@ -93,10 +96,11 @@ const local = (id) => ({
   procesador_pos: 'Niubiz',
   codigo_openpay: 'OP-1234567890123456',
   codigo_niubiz: '1234567890123456789',
-  codigo_izipay: '',
+  // Los cuatro códigos: un chip por cada uno en la tarjeta del registro.
+  codigo_izipay: 'IZ-000111222333',
   codigo_culqi: 'CQ-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
   beneficios: 'Descuento de 20% con tarjeta, 2x1 los martes y puntos dobles en fechas especiales',
-  material_pop: 'Afiche, stopper, habladores y cenefa',
+  material_pop: POP_NO_PERMITE,
   contacto_nombre: 'Rosa María Fernández de los Santos',
   contacto_cel: '987654321',
   ultima_visita: '20/10/2026 10:00',
@@ -550,7 +554,8 @@ const borrador = (paso) => `(() => {
     cod_izipay: 'IZ-000111222333',
     cod_culqi: 'CQ-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
     beneficios: '6 PSI, Puntos BBVA, promo cuenta sueldo, Descuento de 20% con tarjeta los martes y jueves',
-    material_pop: 'No',
+    // Con motivo: sin él no deja seguir ni guardar (y no habría confirmación).
+    material_pop: ${JSON.stringify(POP_NO_PERMITE)},
     observacion: ${JSON.stringify(OBSERVACION)},
     guardadoEn: Date.now(),
   }));
@@ -592,6 +597,14 @@ const PANTALLAS = [
     nombre: 'registro-paso2-otro',
     pasos: async (p) => {
       await p.evaluar(`(() => { const e = document.getElementById('beneficio-otro'); if (e) e.scrollIntoView({ block: 'center' }); return !!e; })()`);
+      await esperar(400);
+    },
+  },
+  {
+    // El mismo paso 2: "No permite" con sus motivos y el texto largo de Otro.
+    nombre: 'registro-paso2-pop',
+    pasos: async (p) => {
+      await p.evaluar(`(() => { const e = document.getElementById('motivo-pop-otro'); if (e) e.scrollIntoView({ block: 'center' }); return !!e; })()`);
       await esperar(400);
     },
   },

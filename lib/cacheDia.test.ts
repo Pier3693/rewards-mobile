@@ -587,7 +587,7 @@ describe('tras guardar una visita, la copia del local la refleja', () => {
       otro: true,
       textoOtro: '2x1 jueves',
     });
-    assert.equal(leerMaterialPop(a.material_pop), 'Permite');
+    assert.equal(leerMaterialPop(a.material_pop).valor, 'Permite');
     assert.equal(a.ultimo_status, 'Todo Ok');
     assert.equal(a.ultimo_cap, 'Rosa Diaz');
   });

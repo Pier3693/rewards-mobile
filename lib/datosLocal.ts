@@ -35,18 +35,48 @@ export type Procesador = 'Openpay' | 'Niubiz' | 'Izipay' | 'Culqi';
 export type CampoCodigo = 'cod_openpay' | 'cod_niubiz' | 'cod_izipay' | 'cod_culqi';
 export type Codigos = Record<CampoCodigo, string>;
 
+/** Cómo se llama el código en lo que devuelve `getAutocompletado`. */
+export type CampoCodigoLocal = 'codigo_openpay' | 'codigo_niubiz' | 'codigo_izipay' | 'codigo_culqi';
+
 export const PROCESADORES: {
   valor: Procesador;
+  /** El nombre con que se envía al backend. */
   campo: CampoCodigo;
+  /** El nombre con que llega del backend. */
+  campoLocal: CampoCodigoLocal;
   etiqueta: string;
   /** Cómo puede venir escrito, ya en compacto(). */
   alias: string[];
 }[] = [
-  { valor: 'Openpay', campo: 'cod_openpay', etiqueta: 'Código OPENPAY', alias: ['openpay', 'op'] },
+  {
+    valor: 'Openpay',
+    campo: 'cod_openpay',
+    campoLocal: 'codigo_openpay',
+    etiqueta: 'Código de comercio Openpay',
+    alias: ['openpay', 'op'],
+  },
   // Visanet es el nombre que tenía Niubiz.
-  { valor: 'Niubiz', campo: 'cod_niubiz', etiqueta: 'Código NIUBIZ', alias: ['niubiz', 'ni', 'visanet'] },
-  { valor: 'Izipay', campo: 'cod_izipay', etiqueta: 'Código IZIPAY', alias: ['izipay', 'iz', 'izi'] },
-  { valor: 'Culqi', campo: 'cod_culqi', etiqueta: 'Código CULQI', alias: ['culqi'] },
+  {
+    valor: 'Niubiz',
+    campo: 'cod_niubiz',
+    campoLocal: 'codigo_niubiz',
+    etiqueta: 'Código de comercio Niubiz',
+    alias: ['niubiz', 'ni', 'visanet'],
+  },
+  {
+    valor: 'Izipay',
+    campo: 'cod_izipay',
+    campoLocal: 'codigo_izipay',
+    etiqueta: 'Código de comercio Izipay',
+    alias: ['izipay', 'iz', 'izi'],
+  },
+  {
+    valor: 'Culqi',
+    campo: 'cod_culqi',
+    campoLocal: 'codigo_culqi',
+    etiqueta: 'Código de comercio Culqi',
+    alias: ['culqi'],
+  },
 ];
 
 export const CODIGOS_VACIOS: Codigos = { cod_openpay: '', cod_niubiz: '', cod_izipay: '', cod_culqi: '' };
@@ -99,15 +129,35 @@ export function procesadoresATexto(sel: Pick<SeleccionProcesadores, 'marcados'>)
   return [...conocidos, ...otros].join(', ');
 }
 
-/** Marca o desmarca. Al desmarcar, su código se borra. */
+/**
+ * Marca o desmarca. Desmarcar no borra el código: si el CAP lo desmarca
+ * sin querer y lo vuelve a marcar, lo escrito sigue ahí. Mientras está
+ * desmarcado no se envía (codigosAEnviar).
+ */
 export function alternarProcesador(sel: SeleccionProcesadores, valor: string): SeleccionProcesadores {
-  if (!sel.marcados.includes(valor)) return { ...sel, marcados: [...sel.marcados, valor] };
-  const campo = PROCESADORES.find((p) => p.valor === valor)?.campo;
-  return {
-    ...sel,
-    marcados: sel.marcados.filter((m) => m !== valor),
-    codigos: campo ? { ...sel.codigos, [campo]: '' } : sel.codigos,
-  };
+  return sel.marcados.includes(valor)
+    ? { ...sel, marcados: sel.marcados.filter((m) => m !== valor) }
+    : { ...sel, marcados: [...sel.marcados, valor] };
+}
+
+/** Los códigos que se envían y se guardan: solo los de procesadores marcados. */
+export function codigosAEnviar(sel: SeleccionProcesadores): Codigos {
+  const cods: Codigos = { ...CODIGOS_VACIOS };
+  for (const p of PROCESADORES) {
+    if (sel.marcados.includes(p.valor)) cods[p.campo] = String(sel.codigos[p.campo] || '').trim();
+  }
+  return cods;
+}
+
+/**
+ * "Niubiz 650093078", uno por cada código que tenga el local (los de
+ * `getAutocompletado`, es decir, de la última visita), en el orden de la lista.
+ */
+export function codigosDelLocal(local: Partial<Record<CampoCodigoLocal, unknown>>): string[] {
+  return PROCESADORES.flatMap((p) => {
+    const codigo = String(local[p.campoLocal] ?? '').trim();
+    return codigo ? [`${p.valor} ${codigo}`] : [];
+  });
 }
 
 export function hayProcesadores(sel: SeleccionProcesadores): boolean {
@@ -180,13 +230,60 @@ export function hayBeneficios(sel: SeleccionBeneficios): boolean {
 
 // ── Material POP ──────────────────────────────────
 
+//  En la hoja es un solo texto: "Permite", o "No Permite - <motivo>" con
+//  el motivo de la lista o lo que el CAP escribió en Otro.
+
 export type MaterialPop = '' | 'Permite' | 'No permite';
 export const MATERIAL_POP: Exclude<MaterialPop, ''>[] = ['Permite', 'No permite'];
 
-/** Lo que no sea un sí o un no (el viejo "Afiche, stopper…") queda sin elegir. */
-export function leerMaterialPop(texto: string): MaterialPop {
-  const n = normalizar(texto);
-  if (['permite', 'si', 'si permite'].includes(n)) return 'Permite';
-  if (['no permite', 'no'].includes(n)) return 'No permite';
+export type MotivoNoPermite = '' | 'Lineamiento de marca' | 'Por espacio' | 'Otro';
+export const MOTIVOS_NO_PERMITE: Exclude<MotivoNoPermite, ''>[] = ['Lineamiento de marca', 'Por espacio', 'Otro'];
+
+export interface SeleccionPop {
+  valor: MaterialPop;
+  /** Solo cuenta con "No permite". */
+  motivo: MotivoNoPermite;
+  /** Lo escrito en Otro. Se conserva aunque cambie el motivo. */
+  textoOtro: string;
+}
+
+export const SIN_POP: SeleccionPop = { valor: '', motivo: '', textoOtro: '' };
+
+/**
+ * Lee "Permite", "No Permite - Por espacio", "No Permite - <texto de Otro>"
+ * y "No Permite". Un motivo que no es de la lista va a Otro con su texto.
+ * Lo que no sea un sí o un no (el viejo "Afiche, stopper…") queda sin elegir.
+ */
+export function leerMaterialPop(texto: string): SeleccionPop {
+  const crudo = String(texto || '').trim();
+  const n = normalizar(crudo);
+  if (['permite', 'si', 'si permite'].includes(n)) return { ...SIN_POP, valor: 'Permite' };
+  if (n === 'no') return { ...SIN_POP, valor: 'No permite' };
+
+  // "No Permite - x", "no permite: x", con guion medio o largo como
+  // separador (en escape: el código no lleva esos guiones) o sin separador.
+  const m = crudo.match(/^no\s+permite(?![a-z\u00C0-\u024F])\s*[-\u2013\u2014:]?\s*([\s\S]*)$/i);
+  if (!m) return SIN_POP;
+  const resto = m[1].trim();
+  if (!resto) return { ...SIN_POP, valor: 'No permite' };
+  const deLista = MOTIVOS_NO_PERMITE.find((x) => x !== 'Otro' && normalizar(x) === normalizar(resto));
+  return deLista
+    ? { valor: 'No permite', motivo: deLista, textoOtro: '' }
+    : { valor: 'No permite', motivo: 'Otro', textoOtro: resto };
+}
+
+/** Lo que se guarda en material_pop. "Permite" queda igual que antes. */
+export function materialPopATexto(sel: SeleccionPop): string {
+  if (sel.valor === 'Permite') return 'Permite';
+  if (sel.valor !== 'No permite') return '';
+  const motivo = sel.motivo === 'Otro' ? sel.textoOtro.trim() : sel.motivo;
+  return motivo ? `No Permite - ${motivo}` : 'No Permite';
+}
+
+/** Por qué no se puede seguir, o '' si está bien. */
+export function falloMaterialPop(sel: SeleccionPop): string {
+  if (sel.valor !== 'No permite') return '';
+  if (!sel.motivo) return 'Elige por qué no permite el material POP';
+  if (sel.motivo === 'Otro' && !sel.textoOtro.trim()) return 'Escribe el motivo de Otro';
   return '';
 }

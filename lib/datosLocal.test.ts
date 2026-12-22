@@ -9,9 +9,18 @@ import {
   beneficiosATexto,
   alternarBeneficio,
   leerMaterialPop,
+  materialPopATexto,
+  falloMaterialPop,
+  codigosAEnviar,
+  codigosDelLocal,
+  PROCESADORES,
+  SIN_POP,
   BENEFICIOS,
   SIN_PROCESADORES,
   SIN_BENEFICIOS,
+  type MaterialPop,
+  type MotivoNoPermite,
+  type SeleccionPop,
 } from './datosLocal.ts';
 
 // ══════════════════════════════════════════════════
@@ -57,14 +66,89 @@ describe('procesadores', () => {
     assert.equal(procesadoresATexto(alternarProcesador(sel, 'PagoEfectivo')), 'Niubiz');
   });
 
-  test('desmarcar limpia su código y no toca los demás', () => {
+  // Antes desmarcar borraba el código: un toque sin querer lo perdía.
+  test('desmarcar y volver a marcar conserva el código', () => {
     const sel = leerProcesadores('Niubiz, Izipay', { cod_niubiz: '111', cod_izipay: '222' });
     const sin = alternarProcesador(sel, 'Niubiz');
     assert.deepEqual(sin.marcados, ['Izipay']);
-    assert.equal(sin.codigos.cod_niubiz, '');
+    assert.equal(sin.codigos.cod_niubiz, '111');
     assert.equal(sin.codigos.cod_izipay, '222');
-    // Volver a marcarlo no recupera el código borrado.
-    assert.equal(alternarProcesador(sin, 'Niubiz').codigos.cod_niubiz, '');
+    const otraVez = alternarProcesador(sin, 'Niubiz');
+    assert.deepEqual(otraVez.marcados, ['Izipay', 'Niubiz']);
+    assert.equal(otraVez.codigos.cod_niubiz, '111');
+    assert.deepEqual(codigosAEnviar(otraVez), {
+      cod_openpay: '',
+      cod_niubiz: '111',
+      cod_izipay: '222',
+      cod_culqi: '',
+    });
+  });
+
+  test('lo escrito mientras estaba marcado también se conserva', () => {
+    let sel = alternarProcesador(SIN_PROCESADORES, 'Culqi');
+    sel = { ...sel, codigos: { ...sel.codigos, cod_culqi: 'CQ-9' } };
+    sel = alternarProcesador(alternarProcesador(sel, 'Culqi'), 'Culqi');
+    assert.equal(sel.codigos.cod_culqi, 'CQ-9');
+    assert.equal(codigosAEnviar(sel).cod_culqi, 'CQ-9');
+  });
+
+  test('mientras está desmarcado, su código no se envía', () => {
+    const sel = leerProcesadores('Niubiz, Izipay', { cod_niubiz: '111', cod_izipay: '222' });
+    const sin = alternarProcesador(sel, 'Niubiz');
+    assert.deepEqual(codigosAEnviar(sin), {
+      cod_openpay: '',
+      cod_niubiz: '',
+      cod_izipay: '222',
+      cod_culqi: '',
+    });
+    assert.deepEqual(codigosAEnviar(SIN_PROCESADORES), {
+      cod_openpay: '',
+      cod_niubiz: '',
+      cod_izipay: '',
+      cod_culqi: '',
+    });
+    // Sin espacios de más.
+    assert.equal(codigosAEnviar({ ...sel, codigos: { ...sel.codigos, cod_niubiz: ' 111 ' } }).cod_niubiz, '111');
+  });
+
+  test('los campos que se envían no cambian de nombre', () => {
+    assert.deepEqual(
+      PROCESADORES.map((p) => [p.valor, p.campo, p.campoLocal, p.etiqueta]),
+      [
+        ['Openpay', 'cod_openpay', 'codigo_openpay', 'Código de comercio Openpay'],
+        ['Niubiz', 'cod_niubiz', 'codigo_niubiz', 'Código de comercio Niubiz'],
+        ['Izipay', 'cod_izipay', 'codigo_izipay', 'Código de comercio Izipay'],
+        ['Culqi', 'cod_culqi', 'codigo_culqi', 'Código de comercio Culqi'],
+      ],
+    );
+  });
+});
+
+// ══════════════════════════════════════════════════
+describe('códigos de comercio del local', () => {
+  test('uno por cada código con valor, en el orden de la lista', () => {
+    assert.deepEqual(
+      codigosDelLocal({
+        codigo_culqi: 'CQ-1',
+        codigo_niubiz: '650093078',
+        codigo_izipay: '  ',
+        codigo_openpay: '',
+      }),
+      ['Niubiz 650093078', 'Culqi CQ-1'],
+    );
+  });
+
+  test('los cuatro', () => {
+    assert.deepEqual(
+      codigosDelLocal({ codigo_openpay: 'A', codigo_niubiz: 'B', codigo_izipay: 'C', codigo_culqi: 'D' }),
+      ['Openpay A', 'Niubiz B', 'Izipay C', 'Culqi D'],
+    );
+  });
+
+  test('sin códigos, nada', () => {
+    assert.deepEqual(codigosDelLocal({}), []);
+    // Un backend anterior a Culqi no lo manda; un número de la hoja es número.
+    assert.deepEqual(codigosDelLocal({ codigo_niubiz: 650093078 }), ['Niubiz 650093078']);
   });
 });
 
@@ -119,15 +203,95 @@ describe('beneficios', () => {
 
 // ══════════════════════════════════════════════════
 describe('material POP', () => {
+  const pop = (valor: MaterialPop, motivo: MotivoNoPermite = '', textoOtro = ''): SeleccionPop => ({
+    valor,
+    motivo,
+    textoOtro,
+  });
+
   test('las dos opciones', () => {
-    assert.equal(leerMaterialPop('Permite'), 'Permite');
-    assert.equal(leerMaterialPop('  no PERMITE '), 'No permite');
-    assert.equal(leerMaterialPop('Sí'), 'Permite');
-    assert.equal(leerMaterialPop('No'), 'No permite');
+    assert.deepEqual(leerMaterialPop('Permite'), pop('Permite'));
+    assert.deepEqual(leerMaterialPop('  no PERMITE '), pop('No permite'));
+    assert.deepEqual(leerMaterialPop('Sí'), pop('Permite'));
+    assert.deepEqual(leerMaterialPop('No'), pop('No permite'));
   });
 
   test('lo demás queda sin elegir', () => {
-    assert.equal(leerMaterialPop('Afiche, stopper, habladores'), '');
-    assert.equal(leerMaterialPop(''), '');
+    assert.deepEqual(leerMaterialPop('Afiche, stopper, habladores'), SIN_POP);
+    assert.deepEqual(leerMaterialPop(''), SIN_POP);
+    // "No permitenada" no es "No permite".
+    assert.deepEqual(leerMaterialPop('No permitenada'), SIN_POP);
+  });
+
+  test('lee el motivo de la lista', () => {
+    assert.deepEqual(leerMaterialPop('No Permite - Por espacio'), pop('No permite', 'Por espacio'));
+    assert.deepEqual(
+      leerMaterialPop('No Permite - Lineamiento de marca'),
+      pop('No permite', 'Lineamiento de marca'),
+    );
+    // Sin importar mayúsculas, tildes, espacios ni el separador.
+    assert.deepEqual(leerMaterialPop('no permite -  POR ESPACIO '), pop('No permite', 'Por espacio'));
+    assert.deepEqual(leerMaterialPop('No permite: lineamiento de márca'), pop('No permite', 'Lineamiento de marca'));
+    assert.deepEqual(leerMaterialPop('No permite – Por espacio'), pop('No permite', 'Por espacio'));
+    assert.deepEqual(leerMaterialPop('No permite por espacio'), pop('No permite', 'Por espacio'));
+  });
+
+  test('un motivo que no es de la lista va a Otro con su texto', () => {
+    assert.deepEqual(
+      leerMaterialPop('No Permite - El dueño no quiere nada pegado'),
+      pop('No permite', 'Otro', 'El dueño no quiere nada pegado'),
+    );
+    // Un guion dentro del texto se conserva.
+    assert.deepEqual(
+      leerMaterialPop('No Permite - Remodelación - vuelve en enero'),
+      pop('No permite', 'Otro', 'Remodelación - vuelve en enero'),
+    );
+  });
+
+  test('"No Permite" sin motivo marca solo No permite', () => {
+    assert.deepEqual(leerMaterialPop('No Permite'), pop('No permite'));
+    assert.deepEqual(leerMaterialPop('No Permite - '), pop('No permite'));
+  });
+
+  test('se escribe como en la hoja', () => {
+    assert.equal(materialPopATexto(pop('Permite')), 'Permite');
+    assert.equal(materialPopATexto(pop('No permite', 'Por espacio')), 'No Permite - Por espacio');
+    assert.equal(
+      materialPopATexto(pop('No permite', 'Lineamiento de marca')),
+      'No Permite - Lineamiento de marca',
+    );
+    assert.equal(
+      materialPopATexto(pop('No permite', 'Otro', '  Está en remodelación ')),
+      'No Permite - Está en remodelación',
+    );
+    assert.equal(materialPopATexto(SIN_POP), '');
+  });
+
+  test('"Permite" no arrastra el motivo de antes', () => {
+    assert.equal(materialPopATexto(pop('Permite', 'Otro', 'algo')), 'Permite');
+    assert.equal(materialPopATexto(pop('No permite', 'Por espacio', 'algo')), 'No Permite - Por espacio');
+  });
+
+  test('ida y vuelta', () => {
+    for (const texto of [
+      'Permite',
+      'No Permite - Lineamiento de marca',
+      'No Permite - Por espacio',
+      'No Permite - Solo deja poner afiches en la vitrina del fondo',
+      'No Permite',
+      '',
+    ]) {
+      assert.equal(materialPopATexto(leerMaterialPop(texto)), texto, texto);
+    }
+  });
+
+  test('el motivo es obligatorio con "No permite"', () => {
+    assert.equal(falloMaterialPop(SIN_POP), '');
+    assert.equal(falloMaterialPop(pop('Permite')), '');
+    assert.equal(falloMaterialPop(pop('No permite')), 'Elige por qué no permite el material POP');
+    assert.equal(falloMaterialPop(pop('No permite', 'Por espacio')), '');
+    assert.equal(falloMaterialPop(pop('No permite', 'Otro')), 'Escribe el motivo de Otro');
+    assert.equal(falloMaterialPop(pop('No permite', 'Otro', '   ')), 'Escribe el motivo de Otro');
+    assert.equal(falloMaterialPop(pop('No permite', 'Otro', 'Remodelación')), '');
   });
 });
