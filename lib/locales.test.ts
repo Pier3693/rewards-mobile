@@ -118,27 +118,28 @@ describe('etiquetasPsiPuntos', () => {
     assert.equal(e(6, '').psi, 'PSI 6');
   });
 
-  test('sin PSI', () => {
-    assert.equal(e('NO', '').psi, 'Sin PSI');
-    assert.equal(e('no', '').psi, 'Sin PSI');
-    assert.equal(e('', '').psi, 'Sin PSI');
-    assert.equal(e(undefined, undefined).psi, 'Sin PSI');
-    assert.equal(e('0', '').psi, 'Sin PSI');
+  // Antes decía "Sin PSI": ahora no se muestra ningún chip.
+  test('sin PSI, texto vacío', () => {
+    assert.equal(e('NO', '').psi, '');
+    assert.equal(e('no', '').psi, '');
+    assert.equal(e('', '').psi, '');
+    assert.equal(e(undefined, undefined).psi, '');
+    assert.equal(e('0', '').psi, '');
   });
 
   // "Sin PSI" empieza con "s" y se leía como "Con PSI".
   test('lo que empieza con "sin" o "no" es un no', () => {
-    assert.equal(e('Sin PSI', '').psi, 'Sin PSI');
-    assert.equal(e('SIN PSI', '').psi, 'Sin PSI');
-    assert.equal(e('No aplica', '').psi, 'Sin PSI');
-    assert.equal(e('Sin PSI 6', '').psi, 'Sin PSI');
+    assert.equal(e('Sin PSI', '').psi, '');
+    assert.equal(e('SIN PSI', '').psi, '');
+    assert.equal(e('No aplica', '').psi, '');
+    assert.equal(e('Sin PSI 6', '').psi, '');
     assert.equal(e('', 'sin puntos').puntos, 'Puntos BBVA · No');
     assert.equal(e('', 'Sin Puntos BBVA').puntos, 'Puntos BBVA · No');
     assert.equal(e('', 'No aplica').puntos, 'Puntos BBVA · No');
   });
 
   test('solo "si", "sí" o "s" son un sí', () => {
-    assert.equal(e('Solo efectivo', '').psi, 'Sin PSI');
+    assert.equal(e('Solo efectivo', '').psi, '');
     assert.equal(e('', 'Sabado').puntos, 'Puntos BBVA · No');
     assert.equal(e('', 'Sí aplica').puntos, 'Puntos BBVA · No');
   });
@@ -209,7 +210,7 @@ describe('etiquetasPositivasPsiPuntos', () => {
     ]) {
       const ficha = etiquetasPsiPuntos({ psi, puntos_bbva: pb });
       const hoy = e(psi, pb);
-      assert.equal(hoy.includes(ficha.psi), ficha.psi !== 'Sin PSI');
+      assert.equal(hoy.includes(ficha.psi), ficha.psi !== '');
       assert.equal(hoy.includes('Puntos BBVA'), ficha.puntos === 'Puntos BBVA · Sí');
     }
   });

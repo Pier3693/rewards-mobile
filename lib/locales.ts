@@ -87,7 +87,10 @@ export function avisoUltimaVisita(
 }
 
 export interface EtiquetasPsiPuntos {
-  /** "PSI 6", "Sin PSI" o "Con PSI" (un sí sin plazo). */
+  /**
+   * "PSI 6" o "Con PSI" (un sí sin plazo). Vacío si el local no tiene PSI:
+   * entonces no se muestra ningún chip (antes decía "Sin PSI").
+   */
   psi: string;
   /** "Puntos BBVA · Sí" o "Puntos BBVA · No". */
   puntos: string;
@@ -101,7 +104,7 @@ export function etiquetasPsiPuntos(
   local: { psi?: unknown; puntos_bbva?: unknown },
 ): EtiquetasPsiPuntos {
   return {
-    psi: leerPsi(local.psi) ?? 'Sin PSI',
+    psi: leerPsi(local.psi) ?? '',
     puntos: `Puntos BBVA · ${tienePuntosBbva(local.puntos_bbva) ? 'Sí' : 'No'}`,
   };
 }
@@ -109,7 +112,7 @@ export function etiquetasPsiPuntos(
 /**
  * Solo lo que el local SÍ tiene, para los chips de la pantalla Hoy:
  * ["PSI 6", "Puntos BBVA"], ["Con PSI"] o []. Lee igual que la ficha
- * (etiquetasPsiPuntos), pero sin "Sin PSI" ni "Puntos BBVA · No".
+ * (etiquetasPsiPuntos), pero sin "Puntos BBVA · No".
  * En las asignaciones los puntos llegan en la columna `pb`.
  */
 export function etiquetasPositivasPsiPuntos(

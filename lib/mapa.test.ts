@@ -208,6 +208,9 @@ describe('la hoja de detalle', () => {
     const h = infoHoja(kennedy, { kam: 'ANA TORRES', beneficios: '20% con BBVA' });
     assert.equal(infoHoja(kennedy, { psi: '6', puntos_bbva: 'NO' }).psi, 'PSI 6');
     assert.equal(infoHoja(kennedy, { psi: 'NO', puntos_bbva: 'SI' }).puntos, 'Puntos BBVA · Sí');
+    // Sin PSI no hay chip: el texto queda vacío (antes decía "Sin PSI").
+    assert.equal(infoHoja(kennedy, { psi: 'NO', puntos_bbva: 'SI' }).psi, '');
+    assert.equal(infoHoja(kennedy, { psi: '', puntos_bbva: '' }).psi, '');
     assert.equal(h.titulo, 'Tambo+');
     assert.equal(h.motivo, 'Capacitación Presencial');
     assert.equal(h.kam, 'Ana Torres');

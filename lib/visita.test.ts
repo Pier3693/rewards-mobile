@@ -22,8 +22,18 @@ import {
   datosTrasVisita,
   fechaHoja,
   prellenadoDesde,
+  STATUS_SI_EXISTE,
+  leerResultado,
+  pasoSiguiente,
+  pasoAnterior,
+  falloPaso1,
+  falloResultado,
+  statusDe,
+  datosParaEnviar,
+  retomarBorrador,
   type Borrador,
   type DatosVisita,
+  type FormularioVisita,
 } from './visita.ts';
 import { nuevaEntrada } from './cola.ts';
 
@@ -521,5 +531,190 @@ describe('prellenado del paso 2', () => {
     assert.deepEqual(p.procesadores.marcados, []);
     assert.deepEqual(p.beneficios, { marcados: [], otro: false, textoOtro: '' });
     assert.deepEqual(p.materialPop, { valor: '', motivo: '', textoOtro: '' });
+  });
+});
+
+// ══════════════════════════════════════════════════
+//  ¿El local existe?
+// ══════════════════════════════════════════════════
+const formulario = (campos: Partial<FormularioVisita> = {}): FormularioVisita => ({
+  existe: true,
+  procesador: 'Niubiz',
+  cod_openpay: '',
+  cod_niubiz: '650093078',
+  cod_izipay: '',
+  cod_culqi: '',
+  beneficios: 'PSI 6',
+  material_pop: 'No Permite - Por espacio',
+  motivo: 'Visita',
+  contacto: 'Rosa',
+  celular: '987654321',
+  status: 'Todo Ok',
+  tipoIncidencia: '',
+  observacion: 'Todo en orden',
+  ...campos,
+});
+
+describe('paso 1: ¿el local existe? y el motivo', () => {
+  test('las dos son obligatorias', () => {
+    assert.equal(falloPaso1({ existe: null, motivo: 'Visita' }), 'Elige si el local existe');
+    assert.equal(falloPaso1({ existe: true, motivo: null }), 'Elige qué hiciste en el local');
+    // El motivo también con "No".
+    assert.equal(falloPaso1({ existe: false, motivo: null }), 'Elige qué hiciste en el local');
+    assert.equal(falloPaso1({ existe: true, motivo: 'Visita' }), '');
+    assert.equal(falloPaso1({ existe: false, motivo: 'Branding' }), '');
+  });
+});
+
+describe('flujo "Sí": el resultado se elige en el paso 3', () => {
+  test('pasa por los tres pasos', () => {
+    assert.equal(pasoSiguiente(1, true), 2);
+    assert.equal(pasoSiguiente(2, true), 3);
+    assert.equal(pasoSiguiente(3, true), 3);
+    assert.equal(pasoAnterior(3, true), 2);
+    assert.equal(pasoAnterior(2, true), 1);
+    assert.equal(pasoAnterior(1, true), 1);
+  });
+
+  test('en el paso 3 no se ofrece "No existe"', () => {
+    assert.deepEqual(STATUS_SI_EXISTE, ['Todo Ok', 'Incidencia', 'Reprogramar']);
+  });
+
+  test('el resultado es obligatorio antes de guardar', () => {
+    assert.equal(falloResultado({ existe: true, status: null, tipoIncidencia: '' }), 'Elige cómo resultó la visita');
+    assert.equal(
+      falloResultado({ existe: true, status: 'Incidencia', tipoIncidencia: '' }),
+      'Elige qué tipo de incidencia fue',
+    );
+    assert.equal(falloResultado({ existe: true, status: 'Incidencia', tipoIncidencia: 'Local cerrado' }), '');
+    assert.equal(falloResultado({ existe: true, status: 'Todo Ok', tipoIncidencia: '' }), '');
+    assert.equal(falloResultado({ existe: true, status: 'Reprogramar', tipoIncidencia: '' }), '');
+    // "No existe" no se elige en el paso 3: con "Sí" falta el resultado.
+    assert.equal(falloResultado({ existe: true, status: 'No existe', tipoIncidencia: '' }), 'Elige cómo resultó la visita');
+  });
+
+  test('se envía el resultado elegido con los datos del local', () => {
+    const d = datosParaEnviar(formulario());
+    assert.equal(d.status, 'Todo Ok');
+    assert.equal(d.contacto, 'Rosa');
+    assert.equal(d.celular, '987654321');
+    assert.equal(d.cod_niubiz, '650093078');
+    assert.equal(d.material_pop, 'No Permite - Por espacio');
+    assert.equal(d.observacion, 'Todo en orden');
+  });
+
+  test('el tipo de incidencia va delante de la observación, solo con Incidencia', () => {
+    const inc = datosParaEnviar(formulario({ status: 'Incidencia', tipoIncidencia: 'Local cerrado' }));
+    assert.equal(inc.status, 'Incidencia');
+    assert.equal(inc.observacion, '[Local cerrado] Todo en orden');
+    // Un tipo que quedó de antes no se cuela en otro resultado.
+    const ok = datosParaEnviar(formulario({ status: 'Reprogramar', tipoIncidencia: 'Local cerrado' }));
+    assert.equal(ok.observacion, 'Todo en orden');
+  });
+});
+
+describe('flujo "No": se salta el paso 2 y se envía "No existe"', () => {
+  test('del paso 1 va al 3, y "Atrás" del 3 vuelve al 1', () => {
+    assert.equal(pasoSiguiente(1, false), 3);
+    assert.equal(pasoAnterior(3, false), 1);
+  });
+
+  test('no pide resultado', () => {
+    assert.equal(falloResultado({ existe: false, status: null, tipoIncidencia: '' }), '');
+  });
+
+  test('envía "No existe" con los datos del local vacíos', () => {
+    const d = datosParaEnviar(formulario({ existe: false, status: 'Incidencia', tipoIncidencia: 'Local cerrado' }));
+    assert.equal(d.status, 'No existe');
+    for (const campo of [
+      'contacto', 'celular', 'procesador', 'cod_openpay', 'cod_niubiz', 'cod_izipay', 'cod_culqi',
+      'beneficios', 'material_pop',
+    ] as const) {
+      assert.equal(d[campo], '', campo);
+    }
+    // El motivo y la observación sí van; el tipo de incidencia, no.
+    assert.equal(d.motivo, 'Visita');
+    assert.equal(d.observacion, 'Todo en orden');
+  });
+
+  test('al volver a "Sí", los datos del paso 2 siguen ahí', () => {
+    // En pantalla no se borran: solo no se envían mientras dice "No".
+    const f = formulario({ existe: false });
+    const otraVez = datosParaEnviar({ ...f, existe: true });
+    assert.equal(otraVez.contacto, 'Rosa');
+    assert.equal(otraVez.cod_niubiz, '650093078');
+    assert.equal(otraVez.status, 'Todo Ok');
+  });
+
+  test('la copia del local conserva sus datos y solo cambia la última visita', () => {
+    const local = { id_local: 'PC-0001', comercio: 'Bodega Rosa', mall_puerta: '', direccion: '', kam: '' };
+    const envio = { fotosBase64: [], idAsignacion: '', idVisita: 'v-9', creadoEn: Date.UTC(2026, 11, 21, 15) };
+    const d = datosTrasVisita(armarPeticionVisita(local, datosParaEnviar(formulario({ existe: false })), envio), 'Ana');
+    assert.equal(d.ultimo_status, 'No existe');
+    assert.equal(d.ultima_visita, '21/12/2026 10:00');
+    assert.equal(d.ultima_observacion, 'Todo en orden');
+    for (const campo of [
+      'contacto_nombre', 'contacto_cel', 'procesador_pos', 'codigo_openpay', 'codigo_niubiz',
+      'codigo_izipay', 'codigo_culqi', 'beneficios', 'material_pop',
+    ]) {
+      assert.equal(campo in d, false, campo);
+    }
+  });
+
+  test('el status que se envía y se ve en el resumen', () => {
+    assert.equal(statusDe(false, 'Todo Ok'), 'No existe');
+    assert.equal(statusDe(true, 'Reprogramar'), 'Reprogramar');
+    assert.equal(statusDe(true, 'No existe'), null);
+    assert.equal(statusDe(null, null), null);
+  });
+});
+
+describe('corregir una visita', () => {
+  test('"No existe" abre con existe = No y sin resultado', () => {
+    assert.deepEqual(leerResultado('No existe'), { existe: false, status: null });
+    assert.deepEqual(leerResultado('no existe '), { existe: false, status: null });
+  });
+
+  test('otro status abre con Sí y ese resultado marcado', () => {
+    assert.deepEqual(leerResultado('Todo Ok'), { existe: true, status: 'Todo Ok' });
+    assert.deepEqual(leerResultado('INCIDENCIA'), { existe: true, status: 'Incidencia' });
+    assert.deepEqual(leerResultado('Reprogramar'), { existe: true, status: 'Reprogramar' });
+  });
+
+  test('sin status, sin responder', () => {
+    assert.deepEqual(leerResultado(''), { existe: null, status: null });
+    assert.deepEqual(leerResultado('Pendiente'), { existe: null, status: null });
+  });
+});
+
+describe('borradores', () => {
+  test('uno viejo (sin "existe") lo deduce de su status', () => {
+    assert.deepEqual(retomarBorrador({ paso: 2, status: 'Incidencia' }), { existe: true, status: 'Incidencia', paso: 2 });
+    assert.deepEqual(retomarBorrador({ paso: 1, status: null }), { existe: null, status: null, paso: 1 });
+    assert.deepEqual(retomarBorrador({ paso: 3, status: 'No existe' }), { existe: false, status: null, paso: 3 });
+  });
+
+  test('uno viejo con "No existe" guardado en el paso 2 sigue en el 3', () => {
+    assert.deepEqual(retomarBorrador({ paso: 2, status: 'No existe' }), { existe: false, status: null, paso: 3 });
+  });
+
+  test('uno nuevo trae "existe" y conserva el resultado elegido antes', () => {
+    assert.deepEqual(retomarBorrador({ paso: 3, existe: false, status: 'Todo Ok' }), {
+      existe: false,
+      status: 'Todo Ok',
+      paso: 3,
+    });
+    assert.deepEqual(retomarBorrador({ paso: 2, existe: true, status: null }), { existe: true, status: null, paso: 2 });
+  });
+
+  test('un paso raro se corrige', () => {
+    assert.equal(retomarBorrador({ paso: 0 }).paso, 1);
+    assert.equal(retomarBorrador({ paso: 7 }).paso, 3);
+    assert.equal(retomarBorrador({}).paso, 1);
+  });
+
+  test('haber respondido "¿El local existe?" ya es algo que retomar', () => {
+    assert.equal(borradorTieneAlgo({ idVisita: 'v-1', existe: false }), true);
+    assert.equal(borradorTieneAlgo({ idVisita: 'v-1', existe: null }), false);
   });
 });

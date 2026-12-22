@@ -221,7 +221,8 @@ export default function LocalPage() {
         <div className="mt-3 flex flex-wrap justify-center gap-1.5">
           <Chip>{local.id_local}</Chip>
           {local.kam && <Chip>KAM · {tituloBonito(local.kam)}</Chip>}
-          <Chip>{psiPuntos.psi}</Chip>
+          {/* Sin PSI no hay chip (antes decía "Sin PSI"). */}
+          {psiPuntos.psi && <Chip>{psiPuntos.psi}</Chip>}
           <Chip>{psiPuntos.puntos}</Chip>
         </div>
       </div>

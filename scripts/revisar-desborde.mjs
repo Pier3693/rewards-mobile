@@ -536,10 +536,15 @@ const SESION_CON_FOTO = `(() => {
   return true;
 })()`;
 
-const borrador = (paso) => `(() => {
+/**
+ * Con `existe` = false es el flujo "No existe": se salta el paso 2 y el
+ * paso 3 muestra el aviso en vez del resultado.
+ */
+const borrador = (paso, existe = true) => `(() => {
   localStorage.setItem('rw_borrador_PC-0001_ASG-1', JSON.stringify({
-    idVisita: 'v-desborde-' + ${paso},
+    idVisita: 'v-desborde-' + ${paso} + '-' + ${existe},
     paso: ${paso},
+    existe: ${existe},
     motivo: 'Visita',
     status: 'Incidencia',
     tipoIncidencia: 'Falta material POP',
@@ -609,6 +614,25 @@ const PANTALLAS = [
     },
   },
   {
+    // Flujo "No existe": el paso 1 con "No" y el 2 omitido en la barra.
+    nombre: 'registro-no-existe',
+    pasos: async (p) => {
+      await p.evaluar(borrador(1, false));
+      await p.ir('/visita/PC-0001?asg=ASG-1', 2500);
+      await p.evaluar(clicPorTexto('Continuar borrador'));
+      await esperar(600);
+    },
+  },
+  {
+    // De ahí "Continuar" va directo al paso 3: el aviso y la evidencia.
+    nombre: 'registro-no-existe-paso3',
+    pasos: async (p) => {
+      await p.evaluar(clicPorTexto('Continuar'));
+      await esperar(600);
+    },
+  },
+  {
+    // Flujo "Sí": el paso 3 con el resultado (Incidencia y su tipo) arriba.
     nombre: 'registro-paso3',
     pasos: async (p) => {
       await p.evaluar(borrador(3));

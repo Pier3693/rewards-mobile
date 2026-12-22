@@ -139,6 +139,70 @@ export const MOTIVO_CLS: Record<Motivo, string> = {
 export const MAX_FOTOS = 4;
 
 // ══════════════════════════════════════════════════
+//  ¿El local existe?
+//
+//  El paso 1 pregunta si el local existe. Con "Sí", el
+//  resultado (Todo Ok, Incidencia o Reprogramar) se elige
+//  en el paso 3. Con "No", se salta el paso 2 y el status
+//  es "No existe". Al backend le llega el mismo status de
+//  siempre: la pregunta no viaja.
+// ══════════════════════════════════════════════════
+
+/** Los resultados del paso 3 cuando el local existe. */
+export const STATUS_SI_EXISTE: Status[] = STATUS_LISTA.filter((s) => s !== 'No existe');
+
+/**
+ * Lo que dice un status guardado (una visita que se corrige o un borrador
+ * de antes de la pregunta): "No existe" → existe = No y sin resultado; otro
+ * status → existe = Sí con ese resultado; nada → sin responder.
+ */
+export function leerResultado(texto: string | null | undefined): {
+  existe: boolean | null;
+  status: Status | null;
+} {
+  const s = normalizarStatus(texto);
+  if (!s) return { existe: null, status: null };
+  return s === 'No existe' ? { existe: false, status: null } : { existe: true, status: s };
+}
+
+/** Con "No" el paso 2 (Datos del local) se salta: del 1 se va al 3. */
+export function pasoSiguiente(paso: number, existe: boolean | null): number {
+  if (paso === 1 && existe === false) return 3;
+  return Math.min(3, paso + 1);
+}
+
+/** Y "Atrás" del 3 vuelve al 1. */
+export function pasoAnterior(paso: number, existe: boolean | null): number {
+  if (paso === 3 && existe === false) return 1;
+  return Math.max(1, paso - 1);
+}
+
+/** Por qué no se puede salir del paso 1, o '' si está bien. */
+export function falloPaso1(d: { existe: boolean | null; motivo: Motivo | null }): string {
+  if (d.existe === null) return 'Elige si el local existe';
+  if (!d.motivo) return 'Elige qué hiciste en el local';
+  return '';
+}
+
+/** El resultado del paso 3: obligatorio solo si el local existe. */
+export function falloResultado(d: {
+  existe: boolean | null;
+  status: Status | null;
+  tipoIncidencia: string;
+}): string {
+  if (d.existe === false) return '';
+  if (!d.status || d.status === 'No existe') return 'Elige cómo resultó la visita';
+  if (d.status === 'Incidencia' && !d.tipoIncidencia) return 'Elige qué tipo de incidencia fue';
+  return '';
+}
+
+/** El status que se envía y se muestra en el resumen. */
+export function statusDe(existe: boolean | null, status: Status | null): Status | null {
+  if (existe === false) return 'No existe';
+  return status === 'No existe' ? null : status;
+}
+
+// ══════════════════════════════════════════════════
 //  Validación
 // ══════════════════════════════════════════════════
 
@@ -225,6 +289,8 @@ export interface Borrador {
   /** Identificador de ESTA visita. Ver nuevaIdVisita. */
   idVisita: string;
   paso: number;
+  /** Falta en los borradores de antes de la pregunta: se deduce del status. */
+  existe?: boolean | null;
   motivo: Motivo | null;
   status: Status | null;
   tipoIncidencia: string;
@@ -358,6 +424,44 @@ export interface DatosVisita {
   observacion: string;
 }
 
+/** El formulario tal como está en pantalla. */
+export interface FormularioVisita extends Omit<DatosVisita, 'status' | 'observacion'> {
+  existe: boolean | null;
+  /** El resultado elegido en el paso 3 (sin "No existe"). */
+  status: Status | null;
+  tipoIncidencia: string;
+  /** Lo que escribió el CAP, sin el tipo de incidencia delante. */
+  observacion: string;
+}
+
+/**
+ * Lo que se envía. Con "No existe" van vacíos los datos del paso 2, que
+ * se saltó: contacto, celular, procesador, códigos, beneficios y material
+ * POP. En pantalla se conservan, por si el CAP vuelve a "Sí".
+ */
+export function datosParaEnviar(f: FormularioVisita): DatosVisita {
+  const { existe, tipoIncidencia, ...resto } = f;
+  const status = statusDe(existe, f.status);
+  const base: DatosVisita = {
+    ...resto,
+    status,
+    observacion: componerObservacion(status === 'Incidencia' ? tipoIncidencia : '', f.observacion),
+  };
+  if (existe !== false) return base;
+  return {
+    ...base,
+    procesador: '',
+    cod_openpay: '',
+    cod_niubiz: '',
+    cod_izipay: '',
+    cod_culqi: '',
+    beneficios: '',
+    material_pop: '',
+    contacto: '',
+    celular: '',
+  };
+}
+
 export function armarPeticionVisita(
   local: Pick<Autocompletado, 'id_local' | 'comercio' | 'mall_puerta' | 'direccion' | 'kam'>,
   datos: DatosVisita,
@@ -413,21 +517,31 @@ export function fechaHoja(ms: number): string {
  * Lo que la visita recién guardada cambia en los datos del local, con los
  * nombres de `getAutocompletado`. Se escribe en la copia del celular para
  * que, al volver a abrir el local, aparezca aunque no haya señal.
+ *
+ * Una visita "No existe" va sin datos del local: la copia conserva los que
+ * tenía (contacto, códigos, procesador, beneficios y material POP) y solo
+ * cambia lo de la última visita.
  */
 export function datosTrasVisita(
   peticion: ReturnType<typeof armarPeticionVisita>,
   cap = '',
 ): Partial<Autocompletado> {
+  const datosDelLocal =
+    peticion.status === 'No existe'
+      ? {}
+      : {
+          procesador_pos: peticion.procesador,
+          codigo_openpay: peticion.cod_openpay,
+          codigo_niubiz: peticion.cod_niubiz,
+          codigo_izipay: peticion.cod_izipay,
+          codigo_culqi: peticion.cod_culqi,
+          beneficios: peticion.beneficios,
+          material_pop: peticion.material_pop,
+          contacto_nombre: peticion.contacto,
+          contacto_cel: peticion.celular,
+        };
   return {
-    procesador_pos: peticion.procesador,
-    codigo_openpay: peticion.cod_openpay,
-    codigo_niubiz: peticion.cod_niubiz,
-    codigo_izipay: peticion.cod_izipay,
-    codigo_culqi: peticion.cod_culqi,
-    beneficios: peticion.beneficios,
-    material_pop: peticion.material_pop,
-    contacto_nombre: peticion.contacto,
-    contacto_cel: peticion.celular,
+    ...datosDelLocal,
     ultima_visita: fechaHoja(peticion.creado_en),
     ultimo_status: peticion.status || '',
     ultima_observacion: peticion.observacion,
@@ -464,6 +578,7 @@ export function prellenadoDesde(a: Partial<Autocompletado>): Prellenado {
 /** True si el borrador tiene algo que valga la pena ofrecer. */
 export function borradorTieneAlgo(b: Partial<Borrador> | null): boolean {
   if (!b) return false;
+  if (typeof b.existe === 'boolean') return true;
   // El idVisita no cuenta: un borrador que solo lo tiene está vacío.
   const campos = [
     b.motivo, b.status, b.tipoIncidencia, b.contacto, b.celular,
@@ -471,6 +586,22 @@ export function borradorTieneAlgo(b: Partial<Borrador> | null): boolean {
     b.beneficios, b.material_pop, b.observacion,
   ];
   return campos.some((x) => String(x || '').trim());
+}
+
+/**
+ * Dónde y cómo se retoma un borrador. Uno de antes de la pregunta no
+ * tiene `existe`: sale de su status ("No existe" → No; otro → Sí). Con
+ * "No" el paso 2 no existe, así que uno guardado ahí sigue en el 3.
+ */
+export function retomarBorrador(b: Partial<Borrador>): {
+  existe: boolean | null;
+  status: Status | null;
+  paso: number;
+} {
+  const leido = leerResultado(b.status);
+  const existe = typeof b.existe === 'boolean' ? b.existe : leido.existe;
+  const paso = Math.min(3, Math.max(1, Math.trunc(Number(b.paso)) || 1));
+  return { existe, status: leido.status, paso: existe === false && paso === 2 ? 3 : paso };
 }
 
 export function guardarBorrador(clave: string, datos: Omit<Borrador, 'guardadoEn'>) {

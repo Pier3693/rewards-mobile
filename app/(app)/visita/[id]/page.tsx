@@ -55,15 +55,21 @@ import { estadoDeVisita, TEXTO_ESTADO } from '@/lib/estadoEnvio';
 import { useConexion } from '@/lib/useConexion';
 import {
   MOTIVOS,
-  STATUS_LISTA,
+  STATUS_SI_EXISTE,
   STATUS_CLS,
   MOTIVO_CLS,
   TIPOS_INCIDENCIA,
   MAX_FOTOS,
   avisoTelefono,
-  componerObservacion,
   separarObservacion,
-  normalizarStatus,
+  leerResultado,
+  pasoSiguiente,
+  pasoAnterior,
+  falloPaso1,
+  falloResultado,
+  statusDe,
+  datosParaEnviar,
+  retomarBorrador,
   armarPeticionVisita,
   datosTrasVisita,
   prellenadoDesde,
@@ -147,7 +153,7 @@ const ICONO_STATUS: Record<Status, React.ReactNode> = {
   'No existe': <IconX className="h-5 w-5" />,
 };
 
-const PASOS = ['Resultado', 'Datos del local', 'Evidencia'];
+const PASOS = ['Local', 'Datos del local', 'Evidencia'];
 
 /**
  * La URL decide si es un registro o una corrección: al pasar de una a
@@ -181,6 +187,9 @@ function RegistroVisita() {
 
   const [paso, setPaso] = useState(1);
   const [motivo, setMotivo] = useState<Motivo | null>(null);
+  /** ¿El local existe? null = sin responder. Con No, el status es "No existe". */
+  const [existe, setExiste] = useState<boolean | null>(null);
+  /** El resultado del paso 3, solo cuando el local existe (nunca "No existe"). */
   const [status, setStatus] = useState<Status | null>(null);
   const [tipoIncidencia, setTipoIncidencia] = useState('');
   const [contacto, setContacto] = useState('');
@@ -450,21 +459,30 @@ function RegistroVisita() {
       base = aplicarEdiciones(base, cola.filter(esEdicion));
 
       if (MOTIVOS.some((m) => m.valor === base.motivo)) setMotivo(base.motivo as Motivo);
-      setStatus(normalizarStatus(base.status));
+      // "No existe" abre con existe = No; otro status, con Sí y marcado.
+      const resultado = leerResultado(base.status);
+      setExiste(resultado.existe);
+      setStatus(resultado.status);
       const obs = separarObservacion(base.observacion);
       setTipoIncidencia(obs.tipo);
       setObservacion(obs.texto);
-      const p = prellenadoDesde({
-        contacto_nombre: base.contacto,
-        contacto_cel: base.celular,
-        procesador_pos: base.procesador,
-        codigo_openpay: base.cod_openpay,
-        codigo_niubiz: base.cod_niubiz,
-        codigo_izipay: base.cod_izipay,
-        codigo_culqi: base.cod_culqi,
-        beneficios: base.beneficios,
-        material_pop: base.material_pop,
-      });
+      // Una visita "No existe" se guardó sin datos del local: si el CAP la
+      // pasa a "Sí", el paso 2 trae los del local (los de la última visita).
+      const p = prellenadoDesde(
+        resultado.existe === false
+          ? local
+          : {
+              contacto_nombre: base.contacto,
+              contacto_cel: base.celular,
+              procesador_pos: base.procesador,
+              codigo_openpay: base.cod_openpay,
+              codigo_niubiz: base.cod_niubiz,
+              codigo_izipay: base.cod_izipay,
+              codigo_culqi: base.cod_culqi,
+              beneficios: base.beneficios,
+              material_pop: base.material_pop,
+            },
+      );
       setContacto(p.contacto);
       setCelular(p.celular);
       setProcesadores(p.procesadores);
@@ -508,6 +526,7 @@ function RegistroVisita() {
     guardarBorrador(clave, {
       idVisita,
       paso,
+      existe,
       motivo,
       status,
       tipoIncidencia,
@@ -520,7 +539,7 @@ function RegistroVisita() {
       observacion,
     });
   }, [
-    tocado, guardada, ofreceBorrador, debeElegir, clave, idVisita, paso, motivo, status,
+    tocado, guardada, ofreceBorrador, debeElegir, clave, idVisita, paso, existe, motivo, status,
     tipoIncidencia, contacto, celular, procesadores, beneficiosSel, materialPop, observacion,
   ]);
 
@@ -530,9 +549,12 @@ function RegistroVisita() {
     if (!b) return;
     // El id del borrador manda: puede que ese envío ya llegara a medias.
     if (b.idVisita) setIdVisita(b.idVisita);
-    setPaso(b.paso || 1);
+    // Los de antes de "¿El local existe?" lo deducen de su status.
+    const retomado = retomarBorrador(b);
+    setPaso(retomado.paso);
+    setExiste(retomado.existe);
     if (!motivoFijo) setMotivo(b.motivo);
-    setStatus(b.status);
+    setStatus(retomado.status);
     setTipoIncidencia(b.tipoIncidencia || '');
     setContacto(b.contacto || '');
     setCelular(b.celular || '');
@@ -645,18 +667,13 @@ function RegistroVisita() {
   }
 
   // ── Navegación entre pasos ─────────────────────
-  function validarPaso1(): string {
-    if (!motivo) return 'Elige qué hiciste en el local';
-    if (!status) return 'Elige cómo resultó la visita';
-    if (status === 'Incidencia' && !tipoIncidencia) {
-      return 'Elige qué tipo de incidencia fue';
-    }
-    return '';
-  }
+  // Con "No existe" el paso 2 se salta: del 1 al 3 y "Atrás" del 3 al 1.
+  /** En la barra de pasos, el 2 se ve omitido (no pendiente) con "No". */
+  const omitido = (n: number) => n === 2 && existe === false;
 
   function avanzar() {
     if (paso === 1) {
-      const fallo = validarPaso1();
+      const fallo = falloPaso1({ existe, motivo });
       if (fallo) return setError(fallo);
     }
     if (paso === 2) {
@@ -664,14 +681,28 @@ function RegistroVisita() {
       if (fallo) return setError(fallo);
     }
     setError('');
-    setPaso((p) => Math.min(3, p + 1));
+    setPaso((p) => pasoSiguiente(p, existe));
     window.scrollTo({ top: 0 });
   }
 
   function retroceder() {
     setError('');
-    setPaso((p) => Math.max(1, p - 1));
+    setPaso((p) => pasoAnterior(p, existe));
     window.scrollTo({ top: 0 });
+  }
+
+  /**
+   * Antes de guardar, todo lo obligatorio: un borrador o una corrección
+   * pueden abrir directo en el paso 3. Lleva al paso de lo que falta.
+   */
+  function falloAntesDeGuardar(): { paso: number; fallo: string } | null {
+    const paso1 = falloPaso1({ existe, motivo });
+    if (paso1) return { paso: 1, fallo: paso1 };
+    const pop = existe === false ? '' : falloMaterialPop(materialPop);
+    if (pop) return { paso: 2, fallo: pop };
+    const resultado = falloResultado({ existe, status, tipoIncidencia });
+    if (resultado) return { paso: 3, fallo: resultado };
+    return null;
   }
 
   function irAlLogin() {
@@ -689,12 +720,13 @@ function RegistroVisita() {
   // ── Guardado ───────────────────────────────────
   async function guardar() {
     if (guardando || !local) return; // el doble toque no crea dos visitas
-    // Un borrador de antes del motivo puede abrir directo en el paso 3.
-    const falloPop = falloMaterialPop(materialPop);
-    if (falloPop) {
-      setError(falloPop);
-      setPaso(2);
-      window.scrollTo({ top: 0 });
+    const falta = falloAntesDeGuardar();
+    if (falta) {
+      setError(falta.fallo);
+      if (falta.paso !== paso) {
+        setPaso(falta.paso);
+        window.scrollTo({ top: 0 });
+      }
       return;
     }
     setGuardando(true);
@@ -706,9 +738,11 @@ function RegistroVisita() {
     guardadoEn.current = fijarCreadoEn(guardadoEn.current, idVisita);
     const creadoEn = guardadoEn.current.creadoEn;
 
+    // Con "No existe" van vacíos los datos del paso 2 (datosParaEnviar).
     const peticion = armarPeticionVisita(
       local,
-      {
+      datosParaEnviar({
+        existe,
         procesador: procesadoresATexto(procesadores),
         ...codigosAEnviar(procesadores),
         beneficios: beneficiosATexto(beneficiosSel),
@@ -717,8 +751,9 @@ function RegistroVisita() {
         contacto,
         celular,
         status,
-        observacion: componerObservacion(tipoIncidencia, observacion),
-      },
+        tipoIncidencia,
+        observacion,
+      }),
       // Al corregir, id_visita es el de la visita que se corrige; el de
       // esta pantalla es el de la corrección (id_edicion).
       { fotosBase64: fotos, idAsignacion, idVisita: editando ? idEditar : idVisita, creadoEn },
@@ -747,7 +782,7 @@ function RegistroVisita() {
     // cola se deja para después del límite del envío inmediato.
     const resumen = {
       comercio: local.comercio,
-      status,
+      status: peticion.status,
       idAsignacion,
       idLocal: local.id_local,
     };
@@ -897,7 +932,11 @@ function RegistroVisita() {
           <span
             key={i}
             className={`h-1.5 flex-1 rounded-full ${
-              i < paso ? 'bg-primary' : 'bg-line'
+              omitido(i + 1)
+                ? 'border border-dashed border-line'
+                : i < paso
+                  ? 'bg-primary'
+                  : 'bg-line'
             }`}
           />
         ))}
@@ -907,10 +946,15 @@ function RegistroVisita() {
           <span
             key={nombre}
             className={`text-[11px] font-semibold ${
-              i + 1 === paso ? 'text-primary' : 'text-ink-2'
+              omitido(i + 1)
+                ? 'text-ink-2 line-through opacity-60'
+                : i + 1 === paso
+                  ? 'text-primary'
+                  : 'text-ink-2'
             }`}
           >
             {i + 1} · {nombre}
+            {omitido(i + 1) && <span className="sr-only"> (omitido)</span>}
           </span>
         ))}
       </div>
@@ -953,19 +997,15 @@ function RegistroVisita() {
         <Paso1
           motivo={motivo}
           motivoFijo={motivoFijo}
-          status={status}
-          tipoIncidencia={tipoIncidencia}
+          existe={existe}
+          onExiste={(v) => {
+            // El resultado y los datos del paso 2 se conservan: si vuelve
+            // a "Sí", siguen ahí. Con "No" solo no se envían.
+            setExiste(v);
+            setTocado(true);
+          }}
           onMotivo={(m) => {
             setMotivo(m);
-            setTocado(true);
-          }}
-          onStatus={(s) => {
-            setStatus(s);
-            if (s !== 'Incidencia') setTipoIncidencia('');
-            setTocado(true);
-          }}
-          onTipo={(t) => {
-            setTipoIncidencia(t);
             setTocado(true);
           }}
         />
@@ -1011,8 +1051,18 @@ function RegistroVisita() {
           observacion={observacion}
           dictando={dictando}
           motivo={motivo}
+          existe={existe}
           status={status}
           tipoIncidencia={tipoIncidencia}
+          onStatus={(s) => {
+            setStatus(s);
+            if (s !== 'Incidencia') setTipoIncidencia('');
+            setTocado(true);
+          }}
+          onTipo={(t) => {
+            setTipoIncidencia(t);
+            setTocado(true);
+          }}
           camaraRef={camaraRef}
           galeriaRef={galeriaRef}
           onArchivos={agregarFotos}
@@ -1254,27 +1304,53 @@ function ElegirAsignacion({
 }
 
 // ══════════════════════════════════════════════════
-//  Paso 1 · Resultado
+//  Paso 1 · Local
 // ══════════════════════════════════════════════════
+const OPCIONES_EXISTE: { valor: boolean; texto: string; icono: React.ReactNode; cls: string }[] = [
+  { valor: true, texto: 'Sí', icono: <IconCheck className="h-5 w-5" />, cls: STATUS_CLS['Todo Ok'].fuerte },
+  { valor: false, texto: 'No', icono: <IconX className="h-5 w-5" />, cls: STATUS_CLS['No existe'].fuerte },
+];
+
 function Paso1({
   motivo,
   motivoFijo,
-  status,
-  tipoIncidencia,
+  existe,
+  onExiste,
   onMotivo,
-  onStatus,
-  onTipo,
 }: {
   motivo: Motivo | null;
   motivoFijo: Motivo | null;
-  status: Status | null;
-  tipoIncidencia: string;
+  existe: boolean | null;
+  onExiste: (v: boolean) => void;
   onMotivo: (m: Motivo) => void;
-  onStatus: (s: Status) => void;
-  onTipo: (t: string) => void;
 }) {
   return (
     <>
+      <h2 id="local-existe" className="mb-2.5 mt-6 text-[17px] font-bold">
+        ¿El local existe?
+      </h2>
+      <div role="radiogroup" aria-labelledby="local-existe" className="grid grid-cols-2 gap-2.5">
+        {OPCIONES_EXISTE.map((o) => {
+          const activo = existe === o.valor;
+          return (
+            <button
+              key={o.texto}
+              type="button"
+              role="radio"
+              aria-checked={activo}
+              onClick={() => onExiste(o.valor)}
+              className={`flex min-h-[64px] items-center gap-2.5 rounded-2xl border p-3.5 text-left transition ${
+                activo ? o.cls : 'border-line bg-surface'
+              }`}
+            >
+              <span className={activo ? '' : 'text-ink-2'}>{o.icono}</span>
+              <span className="text-[13px] font-semibold">{o.texto}</span>
+              {activo && <IconCheck className="ml-auto h-4 w-4" />}
+            </button>
+          );
+        })}
+      </div>
+
       <h2 className="mb-2.5 mt-6 text-[17px] font-bold">
         ¿Qué hiciste en el local?
       </h2>
@@ -1307,10 +1383,30 @@ function Paso1({
           );
         })}
       </div>
+    </>
+  );
+}
 
+/**
+ * "¿Cómo resultó?" y, con Incidencia, el tipo. Va en el paso 3, arriba
+ * de las fotos, y solo cuando el local existe: sin "No existe".
+ */
+function Resultado({
+  status,
+  tipoIncidencia,
+  onStatus,
+  onTipo,
+}: {
+  status: Status | null;
+  tipoIncidencia: string;
+  onStatus: (s: Status) => void;
+  onTipo: (t: string) => void;
+}) {
+  return (
+    <>
       <h2 className="mb-2.5 mt-6 text-[17px] font-bold">¿Cómo resultó?</h2>
       <div className="grid grid-cols-2 gap-2.5">
-        {STATUS_LISTA.map((s) => {
+        {STATUS_SI_EXISTE.map((s) => {
           const activo = status === s;
           return (
             <button
@@ -1685,7 +1781,8 @@ function ChipsDelLocal({ local }: { local: Autocompletado }) {
   const chip = 'max-w-full rounded-full bg-gris-light px-2.5 py-0.5 text-[11px] font-semibold text-ink-2';
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
-      <span className={`${chip} whitespace-nowrap`}>{psi}</span>
+      {/* Sin PSI no hay chip, igual que en la ficha. */}
+      {psi && <span className={`${chip} whitespace-nowrap`}>{psi}</span>}
       <span className={`${chip} whitespace-nowrap`}>{puntos}</span>
       {codigosDelLocal(local).map((c) => (
         <span key={c} className={`${chip} break-all`}>
@@ -1706,8 +1803,11 @@ function Paso3({
   observacion,
   dictando,
   motivo,
+  existe,
   status,
   tipoIncidencia,
+  onStatus,
+  onTipo,
   camaraRef,
   galeriaRef,
   onArchivos,
@@ -1722,8 +1822,11 @@ function Paso3({
   observacion: string;
   dictando: boolean;
   motivo: Motivo | null;
+  existe: boolean | null;
   status: Status | null;
   tipoIncidencia: string;
+  onStatus: (s: Status) => void;
+  onTipo: (t: string) => void;
   camaraRef: React.RefObject<HTMLInputElement | null>;
   galeriaRef: React.RefObject<HTMLInputElement | null>;
   onArchivos: (f: FileList | null) => void;
@@ -1736,9 +1839,18 @@ function Paso3({
   useEffect(() => setPuedeDictar(hayDictado()), []);
 
   const quedan = MAX_FOTOS - existentes.length - fotos.length;
+  const statusFinal = statusDe(existe, status);
 
   return (
     <>
+      {existe === false ? (
+        <p className="mt-6 rounded-xl bg-gris-suave px-3.5 py-2.5 text-[13px] font-semibold text-gris">
+          Dijiste que el local no existe: la visita se registrará como &quot;No existe&quot;.
+        </p>
+      ) : (
+        <Resultado status={status} tipoIncidencia={tipoIncidencia} onStatus={onStatus} onTipo={onTipo} />
+      )}
+
       <div className="mb-2.5 mt-6 flex items-baseline justify-between">
         <h2 className="text-[17px] font-bold">Evidencia</h2>
         <span className="text-[12.5px] text-ink-2">
@@ -1864,12 +1976,12 @@ function Paso3({
               {motivo}
             </span>
           )}
-          {status && (
+          {statusFinal && (
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${STATUS_CLS[status].suave}`}
+              className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${STATUS_CLS[statusFinal].suave}`}
             >
-              {status}
-              {tipoIncidencia && ` · ${tipoIncidencia}`}
+              {statusFinal}
+              {statusFinal === 'Incidencia' && tipoIncidencia && ` · ${tipoIncidencia}`}
             </span>
           )}
           <span className="rounded-full bg-gris-light px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-2">
