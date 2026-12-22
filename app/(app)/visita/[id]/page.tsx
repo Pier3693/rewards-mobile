@@ -900,11 +900,10 @@ function RegistroVisita() {
     );
   }
 
-  // La misma línea que ven Hoy y el Detalle: para puerta calle el
-  // catálogo fija mall_puerta = "Puerta Calle", que no identifica nada.
-  const ubicacion = [ubicacionDe(local), local.id_local]
-    .filter(Boolean)
-    .join(' · ');
+  // La misma línea de ubicación que ven Hoy y el Detalle, sin el código
+  // del local: para puerta calle el catálogo fija mall_puerta =
+  // "Puerta Calle", que no identifica nada.
+  const ubicacion = ubicacionDe(local);
 
   return (
     <main className="mx-auto max-w-md px-5 pb-barra pt-seguro">

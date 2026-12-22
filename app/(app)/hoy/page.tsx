@@ -434,7 +434,7 @@ export default function HoyPage() {
 }
 
 // ══════════════════════════════════════════════════
-//  Estado del envío: Sincronizado / N pendientes
+//  Estado del envío: enviando / N pendientes / sesión vencida
 // ══════════════════════════════════════════════════
 
 /**
@@ -462,13 +462,8 @@ function EstadoEnvio({
   onReintentar: () => void;
   onIniciarSesion: () => void;
 }) {
-  if (!pendientes) {
-    return (
-      <p className="-mt-2 mb-4 flex items-center gap-1.5 text-[12.5px] font-medium text-ok">
-        <IconCheck className="h-3.5 w-3.5" /> Sincronizado
-      </p>
-    );
-  }
+  // Todo enviado: no se muestra nada (antes decía "Sincronizado").
+  if (!pendientes) return null;
 
   const cuantas = `${pendientes} ${pendientes === 1 ? 'visita' : 'visitas'}`;
 
@@ -661,11 +656,6 @@ function SiguienteVisita({
 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <ChipMotivo motivo={p.motivo} />
-          {p.id_local && (
-            <span className="rounded-full bg-gris-light px-2.5 py-0.5 text-[11px] font-semibold text-ink-2">
-              {p.id_local}
-            </span>
-          )}
           <ChipsPsiPuntos p={p} />
         </div>
 

@@ -177,6 +177,11 @@ export default function LocalPage() {
 
   const whatsapp = telefonoWhatsApp(local.contacto_cel);
   const psiPuntos = etiquetasPsiPuntos(local);
+  const chips = [
+    local.kam ? `KAM · ${tituloBonito(local.kam)}` : '',
+    psiPuntos.psi,
+    psiPuntos.puntos,
+  ].filter(Boolean);
   // Un fijo se puede llamar, pero no tiene WhatsApp.
   const llamada = telefonoLlamada(local.contacto_cel);
   const aviso = avisoUltimaVisita(local, ahora);
@@ -218,13 +223,15 @@ export default function LocalPage() {
         </h1>
         {ubicacion && <p className="mt-1 text-[13px] text-ink-2">{ubicacion}</p>}
 
-        <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-          <Chip>{local.id_local}</Chip>
-          {local.kam && <Chip>KAM · {tituloBonito(local.kam)}</Chip>}
-          {/* Sin PSI no hay chip (antes decía "Sin PSI"). */}
-          {psiPuntos.psi && <Chip>{psiPuntos.psi}</Chip>}
-          <Chip>{psiPuntos.puntos}</Chip>
-        </div>
+        {/* El código del local ya no se muestra. Sin PSI no hay chip
+            (antes decía "Sin PSI"). Sin chips, la fila no se dibuja. */}
+        {chips.length > 0 && (
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {chips.map((texto) => (
+              <Chip key={texto}>{texto}</Chip>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ── Acciones ── */}
